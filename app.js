@@ -5,6 +5,7 @@ if ('serviceWorker' in navigator) {
 const DAY_MS = 86400000;
 const STORAGE_KEY = 'plantlover_plants';
 const SEASON_MODE_KEY = 'plantlover_season_mode';
+const OPEN_PLANTS_KEY = 'plantlover_open_plants';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const HEALTH_META = {
@@ -22,8 +23,12 @@ const SVG_ICONS = {
   plus: '<svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>',
   trash: '<svg class="ico-svg" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></svg>',
   leaf: '<svg class="ico-svg ico-lg" viewBox="0 0 24 24"><path d="M12 21V11" /><path d="M12 13C7 13 4 9.5 4 5c4.5 0 8 3 8 8Z" /><path d="M12 15c5 0 8-3 8-7-4.5 0-8 3-8 7Z" /></svg>',
-  camera: '<svg class="ico-svg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>'
+  camera: '<svg class="ico-svg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>',
+  chevron: '<svg class="ico-svg chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>'
 };
+
+let activePlantFilter = 'all';
+let plantSearchQuery = '';
 
 document.getElementById('today-label').textContent = new Date().toLocaleDateString('hu-HU', {
   month: 'short', day: 'numeric', weekday: 'short'
@@ -38,6 +43,63 @@ themeSwitcher.addEventListener('change', () => {
   const nextTheme = themeSwitcher.value;
   document.body.dataset.theme = nextTheme;
   localStorage.setItem('plantlover_theme', nextTheme);
+});
+
+document.querySelectorAll('[data-toggle-panel]').forEach(headerEl => {
+  headerEl.addEventListener('click', () => {
+    const card = document.getElementById(headerEl.dataset.togglePanel);
+    if (card) card.classList.toggle('open');
+  });
+});
+
+function loadOpenPlantIds() {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_PLANTS_KEY) || '[]');
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveOpenPlantIds(ids) {
+  localStorage.setItem(OPEN_PLANTS_KEY, JSON.stringify([...new Set(ids.map(String))]));
+}
+
+function togglePlantCardOpen(plantId) {
+  const key = String(plantId);
+  const current = loadOpenPlantIds();
+  if (current.includes(key)) {
+    saveOpenPlantIds(current.filter(id => id !== key));
+  } else {
+    current.push(key);
+    saveOpenPlantIds(current);
+  }
+  renderAll();
+}
+
+document.getElementById('btn-expand-all').addEventListener('click', () => {
+  const allIds = loadPlants().map(p => String(p.id));
+  saveOpenPlantIds(allIds);
+  renderAll();
+});
+
+document.getElementById('btn-collapse-all').addEventListener('click', () => {
+  saveOpenPlantIds([]);
+  renderAll();
+});
+
+document.getElementById('plant-search').addEventListener('input', (e) => {
+  plantSearchQuery = (e.target.value || '').trim().toLowerCase();
+  renderAll();
+});
+
+document.getElementById('plant-filter-bar').addEventListener('click', (e) => {
+  const chip = e.target.closest('button[data-filter]');
+  if (!chip) return;
+  activePlantFilter = chip.dataset.filter;
+  document.querySelectorAll('#plant-filter-bar .filter-chip').forEach(b => {
+    b.classList.toggle('active', b === chip);
+  });
+  renderAll();
 });
 
 const seasonSelect = document.getElementById('season-mode');
@@ -89,32 +151,44 @@ function getEffectiveWaterMl(plant, seasonCfg = getSeasonConfig()) {
   return Math.max(20, Math.round((baseMl * seasonCfg.waterVolumeFactor) / 10) * 10);
 }
 
+function switchView(targetId) {
+  const targetView = document.getElementById(targetId);
+  if (!targetView) return;
+
+  const isBottomTab = ['view-home', 'view-plants', 'view-calendar', 'view-camera'].includes(targetId);
+  document.querySelectorAll('nav button').forEach(b => {
+    b.classList.toggle('active', isBottomTab && b.dataset.view === targetId);
+  });
+  document.getElementById('btn-open-settings').classList.toggle('active', targetId === 'view-settings');
+
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  targetView.classList.add('active');
+
+  try {
+    renderAll();
+  } catch (err) {
+    console.error('renderAll hiba:', err);
+  }
+
+  if (targetId === 'view-camera') {
+    try {
+      startCamera();
+    } catch (err) {
+      console.error('startCamera hiba:', err);
+    }
+  }
+}
+
 document.querySelectorAll('nav button').forEach(btn => {
   btn.addEventListener('click', (e) => {
     e.preventDefault();
-    const targetId = btn.dataset.view;
-    const targetView = document.getElementById(targetId);
-    if (!targetView) return;
-
-    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    btn.classList.add('active');
-    targetView.classList.add('active');
-
-    try {
-      renderAll();
-    } catch (err) {
-      console.error('renderAll hiba:', err);
-    }
-
-    if (targetId === 'view-camera') {
-      try {
-        startCamera();
-      } catch (err) {
-        console.error('startCamera hiba:', err);
-      }
-    }
+    switchView(btn.dataset.view);
   });
+});
+
+document.getElementById('btn-open-settings').addEventListener('click', (e) => {
+  e.preventDefault();
+  switchView('view-settings');
 });
 
 function loadPlants() {
@@ -182,19 +256,6 @@ function findLearnedMatch(queryVec, threshold = 0.94) {
   return bestScore >= threshold ? { plant: bestMatch, score: bestScore } : null;
 }
 
-function learnFingerprintForPlant(plantId, vec) {
-  if (!vec) return;
-  const plants = loadPlants().map(p => {
-    if (p.id === plantId) {
-      const list = p.fingerprints || (p.fingerprint ? [p.fingerprint] : []);
-      list.unshift(vec);
-      p.fingerprints = list.slice(0, 5);
-    }
-    return p;
-  });
-  savePlants(plants);
-}
-
 const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
 let cameraStarted = false;
@@ -243,6 +304,7 @@ document.getElementById('btn-add-plant').addEventListener('click', () => {
   document.getElementById('p-location').value = '';
   document.getElementById('p-routine-name').value = '';
   document.getElementById('p-notes').value = '';
+  document.getElementById('panel-add-plant').classList.remove('open');
   renderAll();
   alert(`${name} hozzáadva a gyűjteményhez!`);
 });
@@ -319,6 +381,7 @@ function updateHealth(id, newStatus, customNote = '') {
 function deletePlant(id) {
   if (!confirm('Biztosan törlöd ezt a növényt a gyűjteményből?')) return;
   savePlants(loadPlants().filter(p => p.id !== id));
+  saveOpenPlantIds(loadOpenPlantIds().filter(x => x !== String(id)));
   renderAll();
 }
 
@@ -339,15 +402,23 @@ document.getElementById('health-alerts-list').addEventListener('click', (e) => {
 
 document.getElementById('plants-list').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action]');
-  if (!btn) return;
-  const plantId = Number(btn.dataset.id);
-  const act = btn.dataset.action;
-  if (act === 'water') doCare(plantId, 'water');
-  else if (act === 'fert') doCare(plantId, 'fert');
-  else if (act === 'add-routine') addRoutine(plantId);
-  else if (act === 'do-routine') doRoutine(plantId, Number(btn.dataset.routineId));
-  else if (act === 'del-routine') deleteRoutine(plantId, Number(btn.dataset.routineId));
-  else if (act === 'del-plant') deletePlant(plantId);
+  if (btn) {
+    const plantId = Number(btn.dataset.id);
+    const act = btn.dataset.action;
+    if (act === 'toggle-card') togglePlantCardOpen(plantId);
+    else if (act === 'water') doCare(plantId, 'water');
+    else if (act === 'fert') doCare(plantId, 'fert');
+    else if (act === 'add-routine') addRoutine(plantId);
+    else if (act === 'do-routine') doRoutine(plantId, Number(btn.dataset.routineId));
+    else if (act === 'del-routine') deleteRoutine(plantId, Number(btn.dataset.routineId));
+    else if (act === 'del-plant') deletePlant(plantId);
+    return;
+  }
+
+  const header = e.target.closest('[data-toggle-card]');
+  if (header) {
+    togglePlantCardOpen(Number(header.dataset.toggleCard));
+  }
 });
 
 document.getElementById('plants-list').addEventListener('change', (e) => {
@@ -360,7 +431,7 @@ document.getElementById('plants-list').addEventListener('change', (e) => {
 document.getElementById('btn-export-json').addEventListener('click', () => {
   const payload = {
     app: 'PlantLover',
-    version: 5,
+    version: 7,
     exportedAt: new Date().toISOString(),
     seasonMode: localStorage.getItem(SEASON_MODE_KEY) || 'auto',
     plants: loadPlants()
@@ -417,10 +488,30 @@ function populatePlantSelects(plants) {
   }
 }
 
+function matchesPlantFilter(plant, seasonCfg) {
+  const effWaterDays = getEffectiveWaterDays(plant, seasonCfg);
+  const effFertDays = getEffectiveFertDays(plant, seasonCfg);
+  const w = daysLeft(plant.lastWatered, effWaterDays);
+  const f = daysLeft(plant.lastFertilized, effFertDays);
+
+  if (activePlantFilter === 'water-due' && w > 0) return false;
+  if (activePlantFilter === 'fert-due' && f > 0) return false;
+  if (activePlantFilter === 'issues' && (!plant.health || plant.health === 'healthy')) return false;
+
+  if (plantSearchQuery) {
+    const hay = `${plant.name || ''} ${plant.location || ''} ${plant.notes || ''}`.toLowerCase();
+    if (!hay.includes(plantSearchQuery)) return false;
+  }
+
+  return true;
+}
+
 function renderAll() {
   const plants = loadPlants();
   const seasonCfg = getSeasonConfig();
+  const openIds = loadOpenPlantIds();
 
+  document.getElementById('season-header-badge').textContent = `Aktív: ${seasonCfg.label} • Kattints a módosításhoz`;
   document.getElementById('active-season-info').textContent = seasonCfg.summary;
   document.getElementById('season-banner-text').textContent =
     `${seasonCfg.label} ütemezés aktív • Locsolás/tápanyag naptár, rutinok és egészségkövetés.`;
@@ -498,9 +589,13 @@ function renderAll() {
     }).join('')
     : '<div class="card"><span class="badge ok">Nincs aktív egészségügyi riasztás</span></div>';
 
+  const filteredPlants = plants.filter(p => matchesPlantFilter(p, seasonCfg));
+  document.getElementById('plant-filter-count').textContent = `${filteredPlants.length} / ${plants.length}`;
+
   const listEl = document.getElementById('plants-list');
-  listEl.innerHTML = plants.length
-    ? plants.map(p => {
+  listEl.innerHTML = filteredPlants.length
+    ? filteredPlants.map(p => {
+      const isOpen = openIds.includes(String(p.id));
       const effWaterDays = getEffectiveWaterDays(p, seasonCfg);
       const effFertDays = getEffectiveFertDays(p, seasonCfg);
       const effMl = getEffectiveWaterMl(p, seasonCfg);
@@ -535,43 +630,45 @@ function renderAll() {
       `).join('');
 
       return `
-        <div class="card">
-          <div class="plant-row">
-            ${p.photo ? `<img class="plant-thumb" src="${p.photo}" alt="${p.name}" />` : `<div class="plant-thumb">${SVG_ICONS.leaf}</div>`}
-            <div class="plant-info">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <h4 class="plant-name">${p.name}</h4>
-                <span class="badge ${hm.badge}">${hm.label}</span>
+        <div class="card ${isOpen ? 'open' : ''}">
+          <div class="collapse-header" data-toggle-card="${p.id}">
+            <div class="plant-row" style="flex:1; min-width:0;">
+              ${p.photo ? `<img class="plant-thumb" src="${p.photo}" alt="${p.name}" />` : `<div class="plant-thumb">${SVG_ICONS.leaf}</div>`}
+              <div class="plant-info">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <h4 class="plant-name">${p.name}</h4>
+                  <span class="badge ${hm.badge}">${hm.label}</span>
+                </div>
+                <p class="plant-sub">${w <= 0 ? `Ma locsol (~${effMl} ml)` : `${w} nap (~${effMl} ml)`} • ${f <= 0 ? 'Ma táp' : `Táp: ${f} nap`}</p>
               </div>
-              <p class="plant-sub">${p.location} • Szezon: ${effWaterDays} nap / ~${effMl} ml • Táp: ${effFertDays} nap</p>
             </div>
+            ${SVG_ICONS.chevron}
           </div>
 
-          <div class="actions">
-            <span class="badge ${w <= 0 ? 'due' : 'ok'}">${SVG_ICONS.drop}<span>${w <= 0 ? `Ma (~${effMl} ml)` : `${w} nap (~${effMl} ml)`}</span></span>
-            <span class="badge ${f <= 0 ? 'soon' : 'ok'}">${SVG_ICONS.fert}<span>${f <= 0 ? 'Ma tápozandó' : `${f} nap múlva`}</span></span>
-          </div>
+          <div class="collapse-body">
+            <p class="plant-sub" style="margin-top:0;">${p.location} • Szezon: ${effWaterDays} nap / ~${effMl} ml • Táp: ${effFertDays} nap</p>
 
-          <div class="actions">
-            <button type="button" class="small" data-action="water" data-id="${p.id}">${SVG_ICONS.drop}<span>Locsolva</span></button>
-            <button type="button" class="small secondary" data-action="fert" data-id="${p.id}">${SVG_ICONS.fert}<span>Tápozva</span></button>
-            <button type="button" class="small outline" data-action="add-routine" data-id="${p.id}">${SVG_ICONS.plus}<span>Rutin</span></button>
-            <select class="small" style="width:auto; margin:0; padding:7px 11px;" data-action="health-status" data-id="${p.id}">
-              <option value="">Állapot...</option>
-              <option value="healthy">Egészséges</option>
-              <option value="watch">Figyelmet igényel</option>
-              <option value="sick">Beteg / Kártevős</option>
-              <option value="recovering">Lábadozik</option>
-            </select>
-            <button type="button" class="small outline" data-action="del-plant" data-id="${p.id}">${SVG_ICONS.trash}</button>
-          </div>
+            <div class="actions">
+              <button type="button" class="small" data-action="water" data-id="${p.id}">${SVG_ICONS.drop}<span>Locsolva</span></button>
+              <button type="button" class="small secondary" data-action="fert" data-id="${p.id}">${SVG_ICONS.fert}<span>Tápozva</span></button>
+              <button type="button" class="small outline" data-action="add-routine" data-id="${p.id}">${SVG_ICONS.plus}<span>Rutin</span></button>
+              <select class="small" style="width:auto; margin:0; padding:7px 11px;" data-action="health-status" data-id="${p.id}">
+                <option value="">Állapot...</option>
+                <option value="healthy">Egészséges</option>
+                <option value="watch">Figyelmet igényel</option>
+                <option value="sick">Beteg / Kártevős</option>
+                <option value="recovering">Lábadozik</option>
+              </select>
+              <button type="button" class="small outline" data-action="del-plant" data-id="${p.id}">${SVG_ICONS.trash}</button>
+            </div>
 
-          ${routinesHtml ? `<div class="routine-box">${routinesHtml}</div>` : ''}
-          ${logsHtml ? `<div class="health-log">${logsHtml}</div>` : ''}
+            ${routinesHtml ? `<div class="routine-box">${routinesHtml}</div>` : ''}
+            ${logsHtml ? `<div class="health-log">${logsHtml}</div>` : ''}
+          </div>
         </div>
       `;
     }).join('')
-    : '<div class="card">Még nincs saját növényed. Adj hozzá egyet fent, vagy fotózd le a Kamera fülön.</div>';
+    : `<div class="card">${plants.length ? 'Nincs a szűrésnek megfelelő növény.' : 'Még nincs saját növényed. Nyisd meg a „Saját növény hozzáadása” panelt fent, vagy fotózd le a Kamera fülön.'}</div>`;
 
   const calEl = document.getElementById('calendar-list');
   const events = [];
@@ -927,7 +1024,7 @@ document.getElementById('btn-snap').addEventListener('click', async () => {
   const btn = document.getElementById('btn-snap');
 
   if (!pnKey && !gemKey && !explicitTargetPlant) {
-    return alert('Add meg legalább a PlantNet vagy a Gemini API kulcsot a kamera fül alján!');
+    return alert('Add meg legalább a PlantNet vagy a Gemini API kulcsot a Beállítások fülön!');
   }
 
   try {
