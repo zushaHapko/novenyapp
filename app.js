@@ -49,7 +49,7 @@ seasonSelect.addEventListener('change', () => {
 
 function getSeasonConfig() {
   const mode = localStorage.getItem(SEASON_MODE_KEY) || 'auto';
-  const month = new Date().getMonth() + 1; // 1..12
+  const month = new Date().getMonth() + 1;
   const effective = mode === 'auto'
     ? ((month >= 5 && month <= 9) ? 'spring-summer' : 'autumn-winter')
     : mode;
@@ -201,6 +201,7 @@ let cameraStarted = false;
 let lastCapturedDataUrl = '';
 let lastFingerprint = null;
 let pendingPlantDraft = null;
+let matchedExistingPlantId = null;
 
 document.getElementById('btn-add-plant').addEventListener('click', () => {
   const name = document.getElementById('p-name').value.trim();
@@ -297,8 +298,8 @@ function deleteRoutine(plantId, routineId) {
   renderAll();
 }
 
-function updateHealth(id, newStatus) {
-  const note = prompt('Egészségügyi megjegyzés (pl. új hajtás, sárga levél levágva, atka ellen fújva):') || '';
+function updateHealth(id, newStatus, customNote = '') {
+  const note = customNote || (prompt('Egészségügyi megjegyzés (pl. új hajtás, sárga levél levágva, atka ellen fújva):') || '');
   const plants = loadPlants().map(p => {
     if (p.id === id) {
       p.health = newStatus;
@@ -333,7 +334,7 @@ document.getElementById('due-tasks-list').addEventListener('click', (e) => {
 document.getElementById('health-alerts-list').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action="mark-healthy"]');
   if (!btn) return;
-  updateHealth(Number(btn.dataset.id), 'healthy');
+  updateHealth(Number(btn.dataset.id), 'healthy', 'Állapot egészségesre állítva.');
 });
 
 document.getElementById('plants-list').addEventListener('click', (e) => {
@@ -359,7 +360,7 @@ document.getElementById('plants-list').addEventListener('change', (e) => {
 document.getElementById('btn-export-json').addEventListener('click', () => {
   const payload = {
     app: 'PlantLover',
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     seasonMode: localStorage.getItem(SEASON_MODE_KEY) || 'auto',
     plants: loadPlants()
@@ -398,13 +399,21 @@ fileInput.addEventListener('change', async (e) => {
   }
 });
 
-function populateLightPlantSelect(plants) {
-  const sel = document.getElementById('light-target-plant');
-  const prev = sel.value;
-  sel.innerHTML = '<option value="">Általános szobai fényértékelés</option>' +
+function populatePlantSelects(plants) {
+  const lightSel = document.getElementById('light-target-plant');
+  const prevLight = lightSel.value;
+  lightSel.innerHTML = '<option value="">Általános szobai fényértékelés</option>' +
     plants.map(p => `<option value="${p.id}">${p.name} (${p.location})</option>`).join('');
-  if (prev && plants.some(p => String(p.id) === prev)) {
-    sel.value = prev;
+  if (prevLight && plants.some(p => String(p.id) === prevLight)) {
+    lightSel.value = prevLight;
+  }
+
+  const updSel = document.getElementById('update-target-plant');
+  const prevUpd = updSel.value;
+  updSel.innerHTML = '<option value="">Automatikus felismerés / új növényprofil</option>' +
+    plants.map(p => `<option value="${p.id}">Frissítés: ${p.name}</option>`).join('');
+  if (prevUpd && plants.some(p => String(p.id) === prevUpd)) {
+    updSel.value = prevUpd;
   }
 }
 
@@ -417,7 +426,7 @@ function renderAll() {
     `${seasonCfg.label} ütemezés aktív • Locsolás/tápanyag naptár, rutinok és egészségkövetés.`;
   document.getElementById('calendar-season-note').textContent = seasonCfg.summary;
 
-  populateLightPlantSelect(plants);
+  populatePlantSelects(plants);
 
   const dueTasks = [];
 
@@ -746,10 +755,20 @@ document.getElementById('btn-save-photo-only').addEventListener('click', () => {
   }
 });
 
-async function runPlantNetIdentify(blob, gemKey) {
+function inferHealthStatusFromText(text) {
+  const low = (text || '').toLowerCase();
+  if (low.includes('kártevő') || low.includes('atka') || low.includes('tetű') || low.includes('gomba') || low.includes('penész') || low.includes('rothad')) {
+    return 'sick';
+  }
+  if (low.includes('sárg') || low.includes('folt') || low.includes('hiány') || low.includes('száraz') || low.includes('túlöntöz') || low.includes('figyel')) {
+    return 'watch';
+  }
+  return 'healthy';
+}
+
+async function identifyWithPlantNet(blob) {
   const pnKey = (localStorage.getItem('plantnet_key') || '').trim();
-  if (!pnKey) throw new Error('Add meg a PlantNet API kulcsot a kamera fül alján!');
-  if (!blob) throw new Error('Nem készült érvényes képfájl a kamerából.');
+  if (!pnKey) return null;
 
   const fd = new FormData();
   fd.append('images', blob, 'plant.jpg');
@@ -774,141 +793,180 @@ async function runPlantNetIdentify(blob, gemKey) {
   }
 
   const best = pnData.results?.[0];
-  if (!best) {
-    throw new Error(`A PlantNet nem talált egyezést (üres találati lista). Válasz: ${rawText.slice(0, 180)}`);
-  }
+  if (!best) return null;
 
   const latin = best.species.scientificNameWithoutAuthor;
-  const title = best.species.commonNames?.[0] || latin;
-  const subtitle = `${latin} • ${Math.round(best.score * 100)}% PlantNet egyezés`;
-  let html = `<p>Sikeres felismerés a PlantNet adatbázisból (elmentve a helyi memóriába).</p>`;
-  let waterDays = 7;
-  let fertDays = 21;
+  const common = best.species.commonNames?.[0] || latin;
+  const scorePct = Math.round(best.score * 100);
+  return {
+    common,
+    latin,
+    scorePct,
+    subtitle: `${latin} • ${scorePct}% PlantNet egyezés`
+  };
+}
+
+async function buildCombinedPlantProfile(blob, gemKey, explicitTargetPlant) {
+  const localMatch = !explicitTargetPlant ? findLearnedMatch(lastFingerprint, 0.94) : null;
+  let identified = null;
+
+  if (explicitTargetPlant) {
+    identified = {
+      common: explicitTargetPlant.name,
+      latin: '',
+      scorePct: 100,
+      subtitle: `Meglévő növényprofil frissítése • ${explicitTargetPlant.location}`
+    };
+  } else if (localMatch) {
+    identified = {
+      common: localMatch.plant.name,
+      latin: '',
+      scorePct: Math.round(localMatch.score * 100),
+      subtitle: `Helyi memória • ${Math.round(localMatch.score * 100)}% hasonlóság`
+    };
+  } else {
+    identified = await identifyWithPlantNet(blob);
+  }
+
+  const plantLabel = identified
+    ? (identified.latin ? `${identified.common} (${identified.latin})` : identified.common)
+    : 'Ismeretlen növény';
+
+  let waterDays = explicitTargetPlant?.waterDays || 7;
+  let fertDays = explicitTargetPlant?.fertDays || 21;
+  let waterMl = explicitTargetPlant?.waterMl || 250;
+  let healthStatus = explicitTargetPlant?.health || 'healthy';
+  let careHtml = '';
+  let healthSummary = '';
 
   if (gemKey) {
-    const prompt = `Adj tömör, magyar nyelvű gondozási útmutatót ehhez a növényhez: ${title} (${latin}). Fény, locsolás (naponta), tápozás (naponta). A végén írd le: JAVASOLT_NAPOK: locsolas=X, tapozas=Y`;
+    const base64 = (lastCapturedDataUrl || '').split(',')[1];
+    const prompt = `Elemezd ezt a növényfotót egyetlen átfogó növényprofilhoz magyarul. Növény: ${plantLabel}.
+1) Röviden írd le a levél- és egészségi állapotot (tápanyaghiány, túlöntözés, kártevő, gomba vagy levélfolt, illetve ha egészséges).
+2) Adj tömör gondozási javaslatot (fény, locsolás, tápanyag).
+3) A legvégén pontosan ebben a formátumban írd le a számokat:
+PROFIL_ADATOK: locsolas=X, tapozas=Y, viz_ml=Z, allapot=healthy|watch|sick|recovering`;
+
     const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            ...(base64 ? [{ inline_data: { mime_type: 'image/jpeg', data: base64 } }] : [])
+          ]
+        }]
+      })
     });
-    const gData = await gRes.json();
+
+    const rawText = await gRes.text();
+    let gData = {};
+    try {
+      gData = JSON.parse(rawText);
+    } catch (_) {
+      gData = { error: { message: rawText } };
+    }
+
+    if (!gRes.ok) {
+      const gErr = gData.error?.message || rawText || `HTTP ${gRes.status}`;
+      throw new Error(`Gemini hiba: ${gErr}`);
+    }
+
     const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const m = txt.match(/locsolas=(\d+).*tapozas=(\d+)/i);
-    if (m) { waterDays = Number(m[1]); fertDays = Number(m[2]); }
-    html += txt.replace(/JAVASOLT_NAPOK:.*/i, '').replace(/\n/g, '<br>');
+    const m = txt.match(/locsolas=(\d+).*tapozas=(\d+).*viz_ml=(\d+).*allapot=(healthy|watch|sick|recovering)/i);
+    if (m) {
+      waterDays = Math.max(1, Number(m[1]));
+      fertDays = Math.max(1, Number(m[2]));
+      waterMl = Math.max(20, Number(m[3]));
+      healthStatus = m[4].toLowerCase();
+    } else {
+      healthStatus = inferHealthStatusFromText(txt);
+    }
+
+    const cleanTxt = txt.replace(/PROFIL_ADATOK:.*/is, '').trim();
+    healthSummary = cleanTxt.slice(0, 240);
+    careHtml = cleanTxt.replace(/\n/g, '<br>');
+  } else {
+    careHtml = `<p>Ajánlott alap ütem: locsolás ${waterDays} naponta (~${waterMl} ml), tápozás ${fertDays} naponta.</p>`;
+    healthSummary = `${identified?.subtitle || 'Fotós profil'} – locsolás ${waterDays} naponta, tápozás ${fertDays} naponta.`;
   }
+
+  const title = identified ? identified.common : 'Vizsgált növény';
+  const subtitle = identified ? identified.subtitle : 'Állapot- és gondozási profil';
+
+  const html = `
+    <p><strong>Javasolt ciklus:</strong> locsolás ${waterDays} naponta (~${waterMl} ml), tápozás ${fertDays} naponta.</p>
+    <div>${careHtml}</div>
+  `;
 
   return {
     title,
     subtitle,
     html,
+    healthStatus,
+    matchedExistingId: explicitTargetPlant?.id || localMatch?.plant?.id || null,
     draft: {
       name: title,
+      location: explicitTargetPlant?.location || 'Otthon',
       waterDays,
       fertDays,
-      waterMl: 250,
+      waterMl,
+      health: healthStatus,
       fingerprint: lastFingerprint,
-      notes: `${subtitle} – Ajánlott locsolás: ${waterDays} naponta, tápozás: ${fertDays} naponta.`
+      notes: healthSummary
     }
   };
 }
 
 document.getElementById('btn-snap').addEventListener('click', async () => {
-  const mode = document.getElementById('cam-mode').value;
   const gemKey = (localStorage.getItem('gemini_key') || '').trim();
+  const pnKey = (localStorage.getItem('plantnet_key') || '').trim();
+  const targetId = document.getElementById('update-target-plant').value;
+  const explicitTargetPlant = targetId ? loadPlants().find(p => String(p.id) === targetId) : null;
   const btn = document.getElementById('btn-snap');
+
+  if (!pnKey && !gemKey && !explicitTargetPlant) {
+    return alert('Add meg legalább a PlantNet vagy a Gemini API kulcsot a kamera fül alján!');
+  }
 
   try {
     const blob = await captureFrame();
     btn.disabled = true;
-    btn.innerHTML = '<span>Elemzés...</span>';
+    btn.innerHTML = '<span>Profil készítése...</span>';
 
-    if (mode === 'identify') {
-      const localMatch = findLearnedMatch(lastFingerprint, 0.94);
+    const result = await buildCombinedPlantProfile(blob, gemKey, explicitTargetPlant);
+    const hm = HEALTH_META[result.healthStatus] || HEALTH_META.healthy;
 
-      if (localMatch) {
-        const p = localMatch.plant;
-        const pct = Math.round(localMatch.score * 100);
-        learnFingerprintForPlant(p.id, lastFingerprint);
+    document.getElementById('ai-title').textContent = result.title;
+    document.getElementById('ai-subtitle').textContent = result.subtitle;
+    document.getElementById('ai-body').innerHTML = result.html;
 
-        document.getElementById('ai-title').textContent = p.name;
-        document.getElementById('ai-subtitle').textContent = `Helyi memória • ${pct}% hasonlóság (PlantNet kvóta megkímélve)`;
-        document.getElementById('ai-body').innerHTML = `
-          <p>Ezt a növényt már ismeri az app a korábbi fotóid alapján (${p.location}).</p>
-          <p><strong>Beállított ciklus:</strong> locsolás ${p.waterDays} naponta, tápozás ${p.fertDays} naponta.</p>
-          ${p.notes ? `<p>${p.notes}</p>` : ''}
-          <button type="button" class="small outline" id="btn-force-plantnet" style="margin-top:8px;">Nem ez az? Kérdezd meg a PlantNetet</button>
-        `;
-        document.getElementById('ai-result').style.display = 'block';
-        pendingPlantDraft = null;
+    const badgeEl = document.getElementById('ai-health-badge');
+    badgeEl.className = `badge ${hm.badge}`;
+    badgeEl.textContent = hm.label;
 
-        document.getElementById('btn-force-plantnet')?.addEventListener('click', async () => {
-          const res = await runPlantNetIdentify(blob, gemKey);
-          document.getElementById('ai-title').textContent = res.title;
-          document.getElementById('ai-subtitle').textContent = res.subtitle;
-          document.getElementById('ai-body').innerHTML = res.html;
-          pendingPlantDraft = res.draft;
-        });
-      } else {
-        const res = await runPlantNetIdentify(blob, gemKey);
-        document.getElementById('ai-title').textContent = res.title;
-        document.getElementById('ai-subtitle').textContent = res.subtitle;
-        document.getElementById('ai-body').innerHTML = res.html;
-        document.getElementById('ai-result').style.display = 'block';
-        pendingPlantDraft = res.draft;
-      }
+    document.getElementById('ai-result').style.display = 'block';
+    pendingPlantDraft = result.draft;
+    matchedExistingPlantId = result.matchedExistingId;
+
+    const adoptBtn = document.getElementById('btn-adopt-ai');
+    const updateBtn = document.getElementById('btn-update-existing-ai');
+
+    if (matchedExistingPlantId) {
+      updateBtn.style.display = 'inline-flex';
+      adoptBtn.style.display = 'inline-flex';
+      adoptBtn.textContent = 'Inkább külön új növényként mentem';
     } else {
-      if (!gemKey) throw new Error('Az egészségvizsgálathoz add meg a Gemini API kulcsot!');
-      const base64 = (lastCapturedDataUrl || '').split(',')[1];
-      if (!base64) throw new Error('Nem sikerült a fotót JPEG adatra alakítani.');
-
-      const prompt = 'Vizsgáld meg ezt a növényfotót magyarul: látszik-e rajta tápanyaghiány, túlöntözés, kártevő, gomba vagy levélfolt? Adj konkrét, gyakorlatias teendőket.';
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: 'image/jpeg', data: base64 } }
-            ]
-          }]
-        })
-      });
-
-      const rawText = await gRes.text();
-      let gData = {};
-      try {
-        gData = JSON.parse(rawText);
-      } catch (_) {
-        gData = { error: { message: rawText } };
-      }
-
-      if (!gRes.ok) {
-        const gErr = gData.error?.message || rawText || `HTTP ${gRes.status}`;
-        throw new Error(`Gemini hiba: ${gErr}`);
-      }
-
-      const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text || 'Nem érkezett válasz.';
-      document.getElementById('ai-title').textContent = 'Egészségügyi állapotfelmérés';
-      document.getElementById('ai-subtitle').textContent = 'AI levél- és növényvizsgálat';
-      document.getElementById('ai-body').innerHTML = txt.replace(/\n/g, '<br>');
-      document.getElementById('ai-result').style.display = 'block';
-      pendingPlantDraft = {
-        name: 'Vizsgált növény',
-        waterDays: 7,
-        fertDays: 21,
-        waterMl: 250,
-        fingerprint: lastFingerprint,
-        notes: txt.slice(0, 220)
-      };
+      updateBtn.style.display = 'none';
+      adoptBtn.style.display = 'inline-flex';
+      adoptBtn.textContent = 'Hozzáadás a saját növényeimhez';
     }
   } catch (e) {
     alert('Hiba: ' + e.message);
   } finally {
     btn.disabled = false;
-    btn.innerHTML = `${SVG_ICONS.camera}<span>Fotózás & elemzés</span>`;
+    btn.innerHTML = `${SVG_ICONS.camera}<span>Fotózás & teljes profil</span>`;
   }
 });
 
@@ -919,22 +977,65 @@ document.getElementById('btn-adopt-ai').addEventListener('click', () => {
   plants.unshift({
     id: now,
     name: pendingPlantDraft.name,
-    location: 'Otthon',
+    location: pendingPlantDraft.location || 'Otthon',
     waterDays: pendingPlantDraft.waterDays,
     fertDays: pendingPlantDraft.fertDays,
     waterMl: pendingPlantDraft.waterMl || 250,
     lastWatered: now,
     lastFertilized: now,
-    health: 'healthy',
+    health: pendingPlantDraft.health || 'healthy',
     photo: lastCapturedDataUrl || '',
     fingerprints: pendingPlantDraft.fingerprint ? [pendingPlantDraft.fingerprint] : [],
     notes: pendingPlantDraft.notes,
     routines: [],
-    healthLogs: pendingPlantDraft.notes ? [{ date: now, status: 'healthy', note: pendingPlantDraft.notes }] : []
+    healthLogs: pendingPlantDraft.notes ? [{ date: now, status: pendingPlantDraft.health || 'healthy', note: pendingPlantDraft.notes }] : []
   });
   savePlants(plants);
+  pendingPlantDraft = null;
+  matchedExistingPlantId = null;
+  document.getElementById('ai-result').style.display = 'none';
   renderAll();
-  alert(`${pendingPlantDraft.name} hozzáadva a saját növényeidhez!`);
+  alert('Növényprofil elmentve a saját növényeidhez!');
+});
+
+document.getElementById('btn-update-existing-ai').addEventListener('click', () => {
+  if (!pendingPlantDraft || !matchedExistingPlantId) return;
+  const now = Date.now();
+  let updatedName = '';
+
+  const plants = loadPlants().map(p => {
+    if (p.id === matchedExistingPlantId) {
+      updatedName = p.name;
+      p.health = pendingPlantDraft.health || p.health || 'healthy';
+      p.waterDays = pendingPlantDraft.waterDays || p.waterDays;
+      p.fertDays = pendingPlantDraft.fertDays || p.fertDays;
+      p.waterMl = pendingPlantDraft.waterMl || p.waterMl || 250;
+      if (lastCapturedDataUrl) p.photo = lastCapturedDataUrl;
+      if (lastFingerprint) {
+        const list = p.fingerprints || (p.fingerprint ? [p.fingerprint] : []);
+        list.unshift(lastFingerprint);
+        p.fingerprints = list.slice(0, 5);
+      }
+      if (pendingPlantDraft.notes) {
+        p.notes = pendingPlantDraft.notes;
+        p.healthLogs = p.healthLogs || [];
+        p.healthLogs.unshift({
+          date: now,
+          status: p.health,
+          note: pendingPlantDraft.notes
+        });
+      }
+    }
+    return p;
+  });
+
+  savePlants(plants);
+  pendingPlantDraft = null;
+  matchedExistingPlantId = null;
+  document.getElementById('update-target-plant').value = '';
+  document.getElementById('ai-result').style.display = 'none';
+  renderAll();
+  alert(`${updatedName || 'Növény'} profilja és állapota frissítve!`);
 });
 
 renderAll();
