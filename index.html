@@ -159,11 +159,11 @@
       z-index: 15;
       max-width: 460px;
       margin: 10px auto 0;
-      background: rgba(255, 255, 255, 0.84);
+      background: rgba(255, 255, 255, 0.86);
       backdrop-filter: blur(16px);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 11px 16px;
+      padding: 10px 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -176,7 +176,7 @@
       align-items: center;
       gap: 9px;
       font-weight: 800;
-      font-size: 1.12rem;
+      font-size: 1.1rem;
       color: var(--primary);
       letter-spacing: -0.02em;
     }
@@ -194,7 +194,7 @@
     .header-right {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
     }
 
     .pill {
@@ -207,16 +207,17 @@
       white-space: nowrap;
     }
 
-    .theme-select {
-      width: auto;
-      margin: 0;
-      padding: 6px 11px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 700;
-      background: var(--accent-pastel);
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 12px;
+      background: var(--surface-soft);
       color: var(--primary);
-      border: 1px solid var(--border);
+    }
+
+    .icon-btn.active {
+      background: var(--accent-pastel);
     }
 
     main {
@@ -270,6 +271,54 @@
       box-shadow: var(--float-shadow);
     }
 
+    .collapse-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .collapse-body {
+      margin-top: 12px;
+      display: none;
+    }
+
+    .card.open .collapse-body {
+      display: block;
+    }
+
+    .chevron {
+      transition: transform 0.2s ease;
+      color: var(--muted);
+    }
+
+    .card.open .chevron {
+      transform: rotate(180deg);
+    }
+
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .filter-chip {
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: var(--surface-soft);
+      color: var(--muted);
+    }
+
+    .filter-chip.active {
+      background: var(--accent-pastel);
+      color: var(--primary);
+    }
+
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -308,9 +357,9 @@
     }
 
     .plant-thumb {
-      width: 64px;
-      height: 64px;
-      border-radius: 20px;
+      width: 56px;
+      height: 56px;
+      border-radius: 18px;
       object-fit: cover;
       background: var(--surface-soft);
       color: var(--primary);
@@ -326,8 +375,8 @@
     }
 
     .plant-info { flex: 1; min-width: 0; }
-    .plant-name { font-weight: 700; font-size: 1rem; margin: 0; }
-    .plant-sub { font-size: 0.8rem; color: var(--muted); margin: 3px 0 0; }
+    .plant-name { font-weight: 700; font-size: 0.98rem; margin: 0; }
+    .plant-sub { font-size: 0.78rem; color: var(--muted); margin: 3px 0 0; }
 
     .badge {
       display: inline-flex;
@@ -492,16 +541,13 @@
       <span>PlantLover</span>
     </div>
     <div class="header-right">
-      <select id="theme-switcher" class="theme-select" aria-label="Hangulat színprofil">
-        <option value="slate-blue">Pala & Kék</option>
-        <option value="moss-pine">Mohás Fenyő</option>
-        <option value="graphite-sage">Grafit & Zsálya</option>
-        <option value="apple-green">Almazöld</option>
-        <option value="sun-yellow">Sárga</option>
-        <option value="lavender">Levenda</option>
-        <option value="pastel-rose">Pasztell rózsaszín</option>
-      </select>
       <span class="pill" id="today-label"></span>
+      <button type="button" class="icon-btn" id="btn-open-settings" data-view="view-settings" aria-label="Beállítások" title="Beállítások">
+        <svg class="ico-svg" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -541,74 +587,109 @@
     </section>
 
     <section id="view-plants" class="view">
-      <div class="card">
-        <h3 style="margin:0 0 4px;">Szezonalitás beállítása</h3>
-        <p class="plant-sub">Ősszel/télen ritkább locsolással és tápoldatozással véd a túlöntözéstől; tavasszal/nyáron aktívabb ütemre vált.</p>
-        <label>Évszakmód</label>
-        <select id="season-mode">
-          <option value="auto">Automatikus (hónap szerint)</option>
-          <option value="spring-summer">Tavasz / Nyár (aktívabb ütem)</option>
-          <option value="autumn-winter">Ősz / Tél (kímélő, ritkább ütem)</option>
-        </select>
-        <p class="plant-sub" id="active-season-info" style="margin-top:8px;"></p>
+      <div class="card" id="panel-season">
+        <div class="collapse-header" data-toggle-panel="panel-season">
+          <div>
+            <h3 style="margin:0;">Szezonalitás beállítása</h3>
+            <p class="plant-sub" id="season-header-badge">Kattints a lenyitáshoz</p>
+          </div>
+          <svg class="ico-svg chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
+        <div class="collapse-body">
+          <p class="plant-sub">Ősszel/télen ritkább locsolással és tápoldatozással véd a túlöntözéstől; tavasszal/nyáron aktívabb ütemre vált.</p>
+          <label>Évszakmód</label>
+          <select id="season-mode">
+            <option value="auto">Automatikus (hónap szerint)</option>
+            <option value="spring-summer">Tavasz / Nyár (aktívabb ütem)</option>
+            <option value="autumn-winter">Ősz / Tél (kímélő, ritkább ütem)</option>
+          </select>
+          <p class="plant-sub" id="active-season-info" style="margin-top:8px;"></p>
+        </div>
       </div>
 
-      <div class="card">
-        <h3 style="margin:0 0 4px;">Saját növény hozzáadása</h3>
-        <p class="plant-sub">Állítsd be az öntözési és tápozási ciklust, az ajánlott vízmennyiséget, az állapotot és az első rutint.</p>
-
-        <label>Növény neve</label>
-        <input type="text" id="p-name" placeholder="pl. Monstera Deliciosa" />
-
-        <label>Helyiség / elvárt fényigény</label>
-        <input type="text" id="p-location" placeholder="pl. Nappali, világos szórt fény" />
-
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+      <div class="card" id="panel-add-plant">
+        <div class="collapse-header" data-toggle-panel="panel-add-plant">
           <div>
-            <label>Locsolás (nap)</label>
-            <input type="number" id="p-water" value="7" min="1" />
+            <h3 style="margin:0;">Saját növény hozzáadása</h3>
+            <p class="plant-sub">Kattints az űrlap megnyitásához vagy bezárásához</p>
           </div>
-          <div>
-            <label>Tápozás (nap)</label>
-            <input type="number" id="p-fert" value="21" min="1" />
-          </div>
-          <div>
-            <label>Víz (ml)</label>
-            <input type="number" id="p-water-ml" value="250" min="20" step="10" />
-          </div>
+          <svg class="ico-svg chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
         </div>
+        <div class="collapse-body">
+          <p class="plant-sub">Állítsd be az öntözési és tápozási ciklust, az ajánlott vízmennyiséget, az állapotot és az első rutint.</p>
 
-        <label>Kezdeti egészségi állapot</label>
-        <select id="p-health">
-          <option value="healthy">Egészséges</option>
-          <option value="watch">Figyelmet igényel</option>
-          <option value="sick">Beteg / Kártevős</option>
-          <option value="recovering">Lábadozik</option>
-        </select>
+          <label>Növény neve</label>
+          <input type="text" id="p-name" placeholder="pl. Monstera Deliciosa" />
 
-        <div style="display:grid; grid-template-columns:2fr 1fr; gap:10px;">
-          <div>
-            <label>Opcionális rutin (pl. Párásítás, Levéltörlés)</label>
-            <input type="text" id="p-routine-name" placeholder="pl. Párásítás" />
+          <label>Helyiség / elvárt fényigény</label>
+          <input type="text" id="p-location" placeholder="pl. Nappali, világos szórt fény" />
+
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+            <div>
+              <label>Locsolás (nap)</label>
+              <input type="number" id="p-water" value="7" min="1" />
+            </div>
+            <div>
+              <label>Tápozás (nap)</label>
+              <input type="number" id="p-fert" value="21" min="1" />
+            </div>
+            <div>
+              <label>Víz (ml)</label>
+              <input type="number" id="p-water-ml" value="250" min="20" step="10" />
+            </div>
           </div>
-          <div>
-            <label>Rutin (naponta)</label>
-            <input type="number" id="p-routine-days" value="3" min="1" />
+
+          <label>Kezdeti egészségi állapot</label>
+          <select id="p-health">
+            <option value="healthy">Egészséges</option>
+            <option value="watch">Figyelmet igényel</option>
+            <option value="sick">Beteg / Kártevős</option>
+            <option value="recovering">Lábadozik</option>
+          </select>
+
+          <div style="display:grid; grid-template-columns:2fr 1fr; gap:10px;">
+            <div>
+              <label>Opcionális rutin (pl. Párásítás, Levéltörlés)</label>
+              <input type="text" id="p-routine-name" placeholder="pl. Párásítás" />
+            </div>
+            <div>
+              <label>Rutin (naponta)</label>
+              <input type="number" id="p-routine-days" value="3" min="1" />
+            </div>
           </div>
+
+          <label>Saját gondozási / egészségügyi jegyzet</label>
+          <textarea id="p-notes" rows="2" placeholder="pl. Csak ha a felső 3 cm föld száraz; tápoldat tavasztól őszig"></textarea>
+
+          <button type="button" class="full" id="btn-add-plant" style="margin-top:14px;">
+            <svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+            <span>Növény mentése</span>
+          </button>
         </div>
-
-        <label>Saját gondozási / egészségügyi jegyzet</label>
-        <textarea id="p-notes" rows="2" placeholder="pl. Csak ha a felső 3 cm föld száraz; tápoldat tavasztól őszig"></textarea>
-
-        <button type="button" class="full" id="btn-add-plant" style="margin-top:14px;">
-          <svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-          <span>Növény mentése</span>
-        </button>
       </div>
 
-      <div class="section-title">
-        <svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 22v-9" /><path d="M12 13c-4.5 0-8-3.5-8-8 4.5 0 8 3.5 8 8Z" /><path d="M12 15c4.5 0 8-3.5 8-8-4.5 0-8 3.5-8 8Z" /></svg>
-        <span>Gyűjteményem</span>
+      <div class="card" style="padding:14px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <input type="search" id="plant-search" placeholder="Keresés név vagy helyiség alapján..." style="margin-top:0; flex:1;" />
+          <span class="pill" id="plant-filter-count">0 db</span>
+        </div>
+        <div class="filter-bar" id="plant-filter-bar">
+          <button type="button" class="filter-chip active" data-filter="all">Mind</button>
+          <button type="button" class="filter-chip" data-filter="water-due">Ma locsolandó</button>
+          <button type="button" class="filter-chip" data-filter="fert-due">Ma tápozandó</button>
+          <button type="button" class="filter-chip" data-filter="issues">Problémás</button>
+        </div>
+      </div>
+
+      <div class="section-title" style="justify-content:space-between;">
+        <span style="display:inline-flex;align-items:center;gap:7px;">
+          <svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 22v-9" /><path d="M12 13c-4.5 0-8-3.5-8-8 4.5 0 8 3.5 8 8Z" /><path d="M12 15c4.5 0 8-3.5 8-8-4.5 0-8 3.5-8 8Z" /></svg>
+          <span>Gyűjteményem</span>
+        </span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="small outline" id="btn-expand-all">Mind nyit</button>
+          <button type="button" class="small outline" id="btn-collapse-all">Mind zár</button>
+        </div>
       </div>
       <div id="plants-list"></div>
     </section>
@@ -675,6 +756,23 @@
             Meglévő növényprofil & állapot frissítése
           </button>
         </div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h3 style="margin:0 0 6px;">Megjelenés & színprofil</h3>
+        <p class="plant-sub">Válaszd ki az alkalmazás hangulatához illő pasztell/mély színvilágot.</p>
+        <label>Hangulat színprofil</label>
+        <select id="theme-switcher" aria-label="Hangulat színprofil">
+          <option value="slate-blue">Pala & Kék</option>
+          <option value="moss-pine">Mohás Fenyő</option>
+          <option value="graphite-sage">Grafit & Zsálya</option>
+          <option value="apple-green">Almazöld</option>
+          <option value="sun-yellow">Sárga</option>
+          <option value="lavender">Levenda</option>
+          <option value="pastel-rose">Pasztell rózsaszín</option>
+        </select>
       </div>
 
       <div class="card">
