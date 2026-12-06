@@ -1092,6 +1092,7 @@ document.getElementById('btn-adopt-ai').addEventListener('click', () => {
   matchedExistingPlantId = null;
   document.getElementById('ai-result').style.display = 'none';
   renderAll();
+  ensureLiveCameraIfActive(true);
   alert('Növényprofil elmentve a saját növényeidhez!');
 });
 
@@ -1132,6 +1133,7 @@ document.getElementById('btn-update-existing-ai').addEventListener('click', () =
   document.getElementById('update-target-plant').value = '';
   document.getElementById('ai-result').style.display = 'none';
   renderAll();
+  ensureLiveCameraIfActive(true);
   alert(`${updatedName || 'Növény'} profilja és állapota frissítve!`);
 });
 
