@@ -6,7 +6,11 @@ const DAY_MS = 86400000;
 const STORAGE_KEY = 'plantlover_plants';
 const SEASON_MODE_KEY = 'plantlover_season_mode';
 const OPEN_PLANTS_KEY = 'plantlover_open_plants';
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash'
+];
 
 const HEALTH_META = {
   healthy: { label: 'Egészséges', badge: 'ok' },
@@ -171,11 +175,7 @@ function switchView(targetId) {
   }
 
   if (targetId === 'view-camera') {
-    try {
-      startCamera();
-    } catch (err) {
-      console.error('startCamera hiba:', err);
-    }
+    startCamera(false).catch(err => console.error('startCamera hiba:', err));
   }
 }
 
@@ -263,6 +263,66 @@ let lastCapturedDataUrl = '';
 let lastFingerprint = null;
 let pendingPlantDraft = null;
 let matchedExistingPlantId = null;
+
+async function startCamera(forceRestart = false) {
+  if (!navigator.mediaDevices?.getUserMedia) return;
+
+  const existingStream = video.srcObject;
+  const hasLiveTrack = existingStream &&
+    typeof existingStream.getVideoTracks === 'function' &&
+    existingStream.getVideoTracks().some(t => t.readyState === 'live' && t.enabled);
+
+  if (!forceRestart && cameraStarted && hasLiveTrack && video.srcObject === existingStream) {
+    if (video.paused && typeof video.play === 'function') {
+      video.play().catch(() => {});
+    }
+    return;
+  }
+
+  try {
+    if (existingStream && typeof existingStream.getTracks === 'function') {
+      existingStream.getTracks().forEach(t => t.stop());
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    video.srcObject = stream;
+    cameraStarted = true;
+    if (typeof video.play === 'function') {
+      await video.play().catch(() => {});
+    }
+  } catch (err) {
+    cameraStarted = false;
+    console.warn('Kamera nem érhető el:', err);
+  }
+}
+
+function ensureLiveCameraIfActive(forceRestart = false) {
+  const cameraView = document.getElementById('view-camera');
+  if (!cameraView?.classList.contains('active')) return;
+  startCamera(forceRestart).catch(err => console.warn('Kamera újraindítás hiba:', err));
+}
+
+video.addEventListener('ended', () => {
+  cameraStarted = false;
+  ensureLiveCameraIfActive(true);
+});
+
+video.addEventListener('pause', () => {
+  if (document.getElementById('view-camera')?.classList.contains('active')) {
+    video.play().catch(() => {
+      cameraStarted = false;
+      ensureLiveCameraIfActive(true);
+    });
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && document.getElementById('view-camera')?.classList.contains('active')) {
+    startCamera(false).catch(err => console.error('visibilitychange kamera hiba:', err));
+  }
+});
 
 document.getElementById('btn-add-plant').addEventListener('click', () => {
   const name = document.getElementById('p-name').value.trim();
@@ -703,20 +763,6 @@ function renderAll() {
     : '<p class="plant-sub">A következő 14 napban nincs ütemezett esemény.</p>';
 }
 
-async function startCamera() {
-  if (cameraStarted || !navigator.mediaDevices?.getUserMedia) return;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false
-    });
-    video.srcObject = stream;
-    cameraStarted = true;
-  } catch (err) {
-    console.warn('Kamera nem érhető el:', err);
-  }
-}
-
 document.getElementById('key-plantnet').value = localStorage.getItem('plantnet_key') || '';
 document.getElementById('key-gemini').value = localStorage.getItem('gemini_key') || '';
 
@@ -725,6 +771,54 @@ document.getElementById('btn-save-keys').addEventListener('click', () => {
   localStorage.setItem('gemini_key', document.getElementById('key-gemini').value.trim());
   alert('API kulcsok elmentve a telefonodra!');
 });
+
+async function callGeminiWithFallback(gemKey, parts) {
+  let lastError = null;
+
+  for (const model of GEMINI_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts }] })
+        }
+      );
+
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch (_) {
+        data = { error: { message: rawText } };
+      }
+
+      if (res.ok) {
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        return { text, model };
+      }
+
+      const msg = data.error?.message || rawText || `HTTP ${res.status}`;
+      lastError = new Error(`${model}: ${msg}`);
+
+      const isOverloaded =
+        res.status === 503 ||
+        res.status === 429 ||
+        /high demand|overloaded|temporarily unavailable|try again later/i.test(msg);
+
+      if (!isOverloaded) {
+        throw lastError;
+      }
+
+      if (attempt === 0) {
+        await new Promise(r => setTimeout(r, 900));
+      }
+    }
+  }
+
+  throw lastError || new Error('A Gemini modellek jelenleg túlterheltek.');
+}
 
 function measureOnceFromVideo() {
   if (!video.videoWidth || !video.videoHeight) {
@@ -771,15 +865,8 @@ document.getElementById('btn-measure-light').addEventListener('click', async () 
 
     if (gemKey && plant) {
       const prompt = `Egy szobanövény (${plant.name}, beállított helye: ${plant.location}) jelenlegi helyén a kamerás fénymérés eredménye: ${level} (átlagfényesség: ${avg}/255). Írj 2 tömör magyar mondatot, hogy ez a hely valószínűleg jó-e neki és mire érdemes figyelni!`;
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-      });
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        aiAdvice = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      }
+      const { text } = await callGeminiWithFallback(gemKey, [{ text: prompt }]);
+      aiAdvice = text;
     }
 
     box.style.display = 'block';
@@ -944,33 +1031,12 @@ async function buildCombinedPlantProfile(blob, gemKey, explicitTargetPlant) {
 3) A legvégén pontosan ebben a formátumban írd le a számokat:
 PROFIL_ADATOK: locsolas=X, tapozas=Y, viz_ml=Z, allapot=healthy|watch|sick|recovering`;
 
-    const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            ...(base64 ? [{ inline_data: { mime_type: 'image/jpeg', data: base64 } }] : [])
-          ]
-        }]
-      })
-    });
+    const parts = [
+      { text: prompt },
+      ...(base64 ? [{ inline_data: { mime_type: 'image/jpeg', data: base64 } }] : [])
+    ];
 
-    const rawText = await gRes.text();
-    let gData = {};
-    try {
-      gData = JSON.parse(rawText);
-    } catch (_) {
-      gData = { error: { message: rawText } };
-    }
-
-    if (!gRes.ok) {
-      const gErr = gData.error?.message || rawText || `HTTP ${gRes.status}`;
-      throw new Error(`Gemini hiba: ${gErr}`);
-    }
-
-    const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const { text: txt } = await callGeminiWithFallback(gemKey, parts);
     const m = txt.match(/locsolas=(\d+).*tapozas=(\d+).*viz_ml=(\d+).*allapot=(healthy|watch|sick|recovering)/i);
     if (m) {
       waterDays = Math.max(1, Number(m[1]));
