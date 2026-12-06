@@ -4,7 +4,9 @@ if ('serviceWorker' in navigator) {
 
 const DAY_MS = 86400000;
 const STORAGE_KEY = 'plantlover_plants';
+const SEASON_MODE_KEY = 'plantlover_season_mode';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 const HEALTH_META = {
   healthy: { label: 'Egészséges', badge: 'ok' },
   watch: { label: 'Figyelmet igényel', badge: 'soon' },
@@ -37,6 +39,55 @@ themeSwitcher.addEventListener('change', () => {
   document.body.dataset.theme = nextTheme;
   localStorage.setItem('plantlover_theme', nextTheme);
 });
+
+const seasonSelect = document.getElementById('season-mode');
+seasonSelect.value = localStorage.getItem(SEASON_MODE_KEY) || 'auto';
+seasonSelect.addEventListener('change', () => {
+  localStorage.setItem(SEASON_MODE_KEY, seasonSelect.value);
+  renderAll();
+});
+
+function getSeasonConfig() {
+  const mode = localStorage.getItem(SEASON_MODE_KEY) || 'auto';
+  const month = new Date().getMonth() + 1; // 1..12
+  const effective = mode === 'auto'
+    ? ((month >= 5 && month <= 9) ? 'spring-summer' : 'autumn-winter')
+    : mode;
+
+  if (effective === 'autumn-winter') {
+    return {
+      mode,
+      key: 'autumn-winter',
+      label: 'Ősz / Tél',
+      waterFactor: 1.35,
+      fertFactor: 1.5,
+      waterVolumeFactor: 0.75,
+      summary: 'Ősz / Tél mód: +35% locsolási időköz, +50% tápozási időköz és ~75%-os vízmennyiség a lassabb párolgás miatt.'
+    };
+  }
+  return {
+    mode,
+    key: 'spring-summer',
+    label: 'Tavasz / Nyár',
+    waterFactor: 1.0,
+    fertFactor: 1.0,
+    waterVolumeFactor: 1.0,
+    summary: 'Tavasz / Nyár mód: alap locsolási és tápozási ciklus (100% vízmennyiség) az aktív növekedéshez.'
+  };
+}
+
+function getEffectiveWaterDays(plant, seasonCfg = getSeasonConfig()) {
+  return Math.max(1, Math.round(Number(plant.waterDays || 7) * seasonCfg.waterFactor));
+}
+
+function getEffectiveFertDays(plant, seasonCfg = getSeasonConfig()) {
+  return Math.max(1, Math.round(Number(plant.fertDays || 21) * seasonCfg.fertFactor));
+}
+
+function getEffectiveWaterMl(plant, seasonCfg = getSeasonConfig()) {
+  const baseMl = Number(plant.waterMl || 250);
+  return Math.max(20, Math.round((baseMl * seasonCfg.waterVolumeFactor) / 10) * 10);
+}
 
 document.querySelectorAll('nav button').forEach(btn => {
   btn.addEventListener('click', (e) => {
@@ -159,6 +210,7 @@ document.getElementById('btn-add-plant').addEventListener('click', () => {
   const notes = document.getElementById('p-notes').value.trim();
   const routineName = document.getElementById('p-routine-name').value.trim();
   const routineDays = Math.max(1, Number(document.getElementById('p-routine-days').value) || 7);
+  const waterMl = Math.max(20, Number(document.getElementById('p-water-ml').value) || 250);
   const now = Date.now();
 
   const routines = routineName
@@ -172,6 +224,7 @@ document.getElementById('btn-add-plant').addEventListener('click', () => {
     location: document.getElementById('p-location').value.trim() || 'Otthon',
     waterDays: Math.max(1, Number(document.getElementById('p-water').value) || 7),
     fertDays: Math.max(1, Number(document.getElementById('p-fert').value) || 21),
+    waterMl,
     lastWatered: now,
     lastFertilized: now,
     health,
@@ -306,8 +359,9 @@ document.getElementById('plants-list').addEventListener('change', (e) => {
 document.getElementById('btn-export-json').addEventListener('click', () => {
   const payload = {
     app: 'PlantLover',
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
+    seasonMode: localStorage.getItem(SEASON_MODE_KEY) || 'auto',
     plants: loadPlants()
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -344,18 +398,48 @@ fileInput.addEventListener('change', async (e) => {
   }
 });
 
+function populateLightPlantSelect(plants) {
+  const sel = document.getElementById('light-target-plant');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Általános szobai fényértékelés</option>' +
+    plants.map(p => `<option value="${p.id}">${p.name} (${p.location})</option>`).join('');
+  if (prev && plants.some(p => String(p.id) === prev)) {
+    sel.value = prev;
+  }
+}
+
 function renderAll() {
   const plants = loadPlants();
+  const seasonCfg = getSeasonConfig();
+
+  document.getElementById('active-season-info').textContent = seasonCfg.summary;
+  document.getElementById('season-banner-text').textContent =
+    `${seasonCfg.label} ütemezés aktív • Locsolás/tápanyag naptár, rutinok és egészségkövetés.`;
+  document.getElementById('calendar-season-note').textContent = seasonCfg.summary;
+
+  populateLightPlantSelect(plants);
+
   const dueTasks = [];
 
   plants.forEach(p => {
-    const w = daysLeft(p.lastWatered, p.waterDays);
-    const f = daysLeft(p.lastFertilized, p.fertDays);
-    if (w <= 0) dueTasks.push({ id: p.id, kind: 'water', name: p.name, label: `${SVG_ICONS.drop} Locsolás esedékes`, badge: 'due' });
-    else if (w <= 1) dueTasks.push({ id: p.id, kind: 'water', name: p.name, label: `${SVG_ICONS.drop} Holnap locsolandó`, badge: 'soon' });
+    const effWaterDays = getEffectiveWaterDays(p, seasonCfg);
+    const effFertDays = getEffectiveFertDays(p, seasonCfg);
+    const effMl = getEffectiveWaterMl(p, seasonCfg);
 
-    if (f <= 0) dueTasks.push({ id: p.id, kind: 'fert', name: p.name, label: `${SVG_ICONS.fert} Tápozás esedékes`, badge: 'due' });
-    else if (f <= 2) dueTasks.push({ id: p.id, kind: 'fert', name: p.name, label: `${SVG_ICONS.fert} Tápozás ${f} nap múlva`, badge: 'soon' });
+    const w = daysLeft(p.lastWatered, effWaterDays);
+    const f = daysLeft(p.lastFertilized, effFertDays);
+
+    if (w <= 0) {
+      dueTasks.push({ id: p.id, kind: 'water', name: p.name, label: `${SVG_ICONS.drop} Locsolás esedékes (~${effMl} ml)`, badge: 'due' });
+    } else if (w <= 1) {
+      dueTasks.push({ id: p.id, kind: 'water', name: p.name, label: `${SVG_ICONS.drop} Holnap locsolandó (~${effMl} ml)`, badge: 'soon' });
+    }
+
+    if (f <= 0) {
+      dueTasks.push({ id: p.id, kind: 'fert', name: p.name, label: `${SVG_ICONS.fert} Tápozás esedékes (${seasonCfg.label})`, badge: 'due' });
+    } else if (f <= 2) {
+      dueTasks.push({ id: p.id, kind: 'fert', name: p.name, label: `${SVG_ICONS.fert} Tápozás ${f} nap múlva`, badge: 'soon' });
+    }
 
     (p.routines || []).forEach(r => {
       const rLeft = daysLeft(r.lastDone, r.everyDays);
@@ -408,8 +492,11 @@ function renderAll() {
   const listEl = document.getElementById('plants-list');
   listEl.innerHTML = plants.length
     ? plants.map(p => {
-      const w = daysLeft(p.lastWatered, p.waterDays);
-      const f = daysLeft(p.lastFertilized, p.fertDays);
+      const effWaterDays = getEffectiveWaterDays(p, seasonCfg);
+      const effFertDays = getEffectiveFertDays(p, seasonCfg);
+      const effMl = getEffectiveWaterMl(p, seasonCfg);
+      const w = daysLeft(p.lastWatered, effWaterDays);
+      const f = daysLeft(p.lastFertilized, effFertDays);
       const hm = HEALTH_META[p.health] || HEALTH_META.healthy;
 
       const routinesHtml = (p.routines || []).map(r => {
@@ -447,12 +534,12 @@ function renderAll() {
                 <h4 class="plant-name">${p.name}</h4>
                 <span class="badge ${hm.badge}">${hm.label}</span>
               </div>
-              <p class="plant-sub">${p.location} • Locsolás: ${p.waterDays} naponta • Tápozás: ${p.fertDays} naponta</p>
+              <p class="plant-sub">${p.location} • Szezon: ${effWaterDays} nap / ~${effMl} ml • Táp: ${effFertDays} nap</p>
             </div>
           </div>
 
           <div class="actions">
-            <span class="badge ${w <= 0 ? 'due' : 'ok'}">${SVG_ICONS.drop}<span>${w <= 0 ? 'Ma locsolandó' : `${w} nap múlva`}</span></span>
+            <span class="badge ${w <= 0 ? 'due' : 'ok'}">${SVG_ICONS.drop}<span>${w <= 0 ? `Ma (~${effMl} ml)` : `${w} nap (~${effMl} ml)`}</span></span>
             <span class="badge ${f <= 0 ? 'soon' : 'ok'}">${SVG_ICONS.fert}<span>${f <= 0 ? 'Ma tápozandó' : `${f} nap múlva`}</span></span>
           </div>
 
@@ -482,10 +569,14 @@ function renderAll() {
   for (let offset = 0; offset <= 14; offset++) {
     const dayStart = Date.now() + offset * DAY_MS;
     plants.forEach(p => {
-      if (daysLeft(p.lastWatered, p.waterDays) === offset) {
-        events.push({ offset, dateStr: formatDate(dayStart), text: `${SVG_ICONS.drop} ${p.name} – Locsolás` });
+      const effWaterDays = getEffectiveWaterDays(p, seasonCfg);
+      const effFertDays = getEffectiveFertDays(p, seasonCfg);
+      const effMl = getEffectiveWaterMl(p, seasonCfg);
+
+      if (daysLeft(p.lastWatered, effWaterDays) === offset) {
+        events.push({ offset, dateStr: formatDate(dayStart), text: `${SVG_ICONS.drop} ${p.name} – Locsolás (~${effMl} ml)` });
       }
-      if (daysLeft(p.lastFertilized, p.fertDays) === offset) {
+      if (daysLeft(p.lastFertilized, effFertDays) === offset) {
         events.push({ offset, dateStr: formatDate(dayStart), text: `${SVG_ICONS.fert} ${p.name} – Tápozás` });
       }
       (p.routines || []).forEach(r => {
@@ -529,6 +620,76 @@ document.getElementById('btn-save-keys').addEventListener('click', () => {
   alert('API kulcsok elmentve a telefonodra!');
 });
 
+function measureOnceFromVideo() {
+  if (!video.videoWidth || !video.videoHeight) {
+    throw new Error('A kamera képe még nem töltődött be.');
+  }
+  const tmp = document.createElement('canvas');
+  tmp.width = 64;
+  tmp.height = 64;
+  const ctx = tmp.getContext('2d');
+  ctx.drawImage(video, 0, 0, 64, 64);
+  const px = ctx.getImageData(0, 0, 64, 64).data;
+
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    sum += lum;
+    count++;
+  }
+  const avg = Math.round(sum / Math.max(1, count));
+  let level = 'Közepes / szórt fény';
+  let tip = 'A legtöbb szobanövénynek (pl. Monstera, Pothos) jó kiindulási pont.';
+  if (avg < 65) {
+    level = 'Alacsony fény (árnyékosabb sarok)';
+    tip = 'Inkább árnyéktűrő növényeknek (pl. Zamioculcas, Szobafikusz/árnyékosabb hely) javasolt.';
+  } else if (avg > 165) {
+    level = 'Erős fény (ablakhoz közeli hely)';
+    tip = 'Fénykedvelő növényeknek jó; érzékeny levelű fajoknál figyeld, ne süsse meg a közvetlen tűző nap.';
+  }
+  return { avg, level, tip };
+}
+
+document.getElementById('btn-measure-light').addEventListener('click', async () => {
+  const box = document.getElementById('light-result');
+  const btn = document.getElementById('btn-measure-light');
+  const selectedPlantId = document.getElementById('light-target-plant').value;
+  const plant = loadPlants().find(p => String(p.id) === selectedPlantId);
+  const gemKey = (localStorage.getItem('gemini_key') || '').trim();
+
+  try {
+    btn.disabled = true;
+    const { avg, level, tip } = measureOnceFromVideo();
+    let aiAdvice = '';
+
+    if (gemKey && plant) {
+      const prompt = `Egy szobanövény (${plant.name}, beállított helye: ${plant.location}) jelenlegi helyén a kamerás fénymérés eredménye: ${level} (átlagfényesség: ${avg}/255). Írj 2 tömör magyar mondatot, hogy ez a hely valószínűleg jó-e neki és mire érdemes figyelni!`;
+      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(gemKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      });
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        aiAdvice = gData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      }
+    }
+
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div><strong>Mért fényszint:</strong> ${level} <span class="plant-sub">(${avg}/255, tájékoztató)</span></div>
+      <div style="margin-top:4px;">${tip}</div>
+      ${plant ? `<div style="margin-top:6px;"><strong>Kiválasztott növény:</strong> ${plant.name} (${plant.location})</div>` : ''}
+      ${aiAdvice ? `<div style="margin-top:6px;">${aiAdvice.replace(/\n/g, '<br>')}</div>` : ''}
+    `;
+  } catch (e) {
+    alert('Fénymérés hiba: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function captureFrame() {
   if (!video.videoWidth || !video.videoHeight) {
     throw new Error('A kamera képe még nem töltődött be.');
@@ -565,6 +726,7 @@ document.getElementById('btn-save-photo-only').addEventListener('click', () => {
       location: 'Otthon',
       waterDays: 7,
       fertDays: 21,
+      waterMl: 250,
       lastWatered: now,
       lastFertilized: now,
       health: 'healthy',
@@ -645,6 +807,7 @@ async function runPlantNetIdentify(blob, gemKey) {
       name: title,
       waterDays,
       fertDays,
+      waterMl: 250,
       fingerprint: lastFingerprint,
       notes: `${subtitle} – Ajánlott locsolás: ${waterDays} naponta, tápozás: ${fertDays} naponta.`
     }
@@ -736,6 +899,7 @@ document.getElementById('btn-snap').addEventListener('click', async () => {
         name: 'Vizsgált növény',
         waterDays: 7,
         fertDays: 21,
+        waterMl: 250,
         fingerprint: lastFingerprint,
         notes: txt.slice(0, 220)
       };
@@ -758,6 +922,7 @@ document.getElementById('btn-adopt-ai').addEventListener('click', () => {
     location: 'Otthon',
     waterDays: pendingPlantDraft.waterDays,
     fertDays: pendingPlantDraft.fertDays,
+    waterMl: pendingPlantDraft.waterMl || 250,
     lastWatered: now,
     lastFertilized: now,
     health: 'healthy',
