@@ -432,6 +432,15 @@
     .health-log-item { margin-bottom: 8px; }
     .health-date { color: var(--muted); font-size: 0.74rem; }
 
+    .light-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: var(--surface-soft);
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+
     nav {
       position: fixed;
       bottom: 14px;
@@ -500,7 +509,7 @@
     <section id="view-home" class="view active">
       <div class="hero-banner">
         <h2>Szia, PlantLover</h2>
-        <p>Átlátható napi teendők, locsolási és tápozási naptár, rutinok és egészségkövetés lebegő kártyákon.</p>
+        <p id="season-banner-text">Átlátható napi teendők, szezonális locsolási és tápozási naptár, rutinok és egészségkövetés.</p>
       </div>
 
       <div class="stats-grid">
@@ -533,23 +542,39 @@
 
     <section id="view-plants" class="view">
       <div class="card">
+        <h3 style="margin:0 0 4px;">Szezonalitás beállítása</h3>
+        <p class="plant-sub">Ősszel/télen ritkább locsolással és tápoldatozással véd a túlöntözéstől; tavasszal/nyáron aktívabb ütemre vált.</p>
+        <label>Évszakmód</label>
+        <select id="season-mode">
+          <option value="auto">Automatikus (hónap szerint)</option>
+          <option value="spring-summer">Tavasz / Nyár (aktívabb ütem)</option>
+          <option value="autumn-winter">Ősz / Tél (kímélő, ritkább ütem)</option>
+        </select>
+        <p class="plant-sub" id="active-season-info" style="margin-top:8px;"></p>
+      </div>
+
+      <div class="card">
         <h3 style="margin:0 0 4px;">Saját növény hozzáadása</h3>
-        <p class="plant-sub">Állítsd be az öntözési és tápozási ciklust, a kezdő egészségi állapotot és az első egyedi rutint is.</p>
+        <p class="plant-sub">Állítsd be az öntözési és tápozási ciklust, az ajánlott vízmennyiséget, az állapotot és az első rutint.</p>
 
         <label>Növény neve</label>
         <input type="text" id="p-name" placeholder="pl. Monstera Deliciosa" />
 
-        <label>Helyiség / fényviszony</label>
+        <label>Helyiség / elvárt fényigény</label>
         <input type="text" id="p-location" placeholder="pl. Nappali, világos szórt fény" />
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
           <div>
-            <label>Locsolás (naponta)</label>
+            <label>Locsolás (nap)</label>
             <input type="number" id="p-water" value="7" min="1" />
           </div>
           <div>
-            <label>Tápozás (naponta)</label>
+            <label>Tápozás (nap)</label>
             <input type="number" id="p-fert" value="21" min="1" />
+          </div>
+          <div>
+            <label>Víz (ml)</label>
+            <input type="number" id="p-water-ml" value="250" min="20" step="10" />
           </div>
         </div>
 
@@ -591,7 +616,7 @@
     <section id="view-calendar" class="view">
       <div class="card">
         <h3 style="margin:0 0 6px;">Következő 14 nap naptára</h3>
-        <p class="plant-sub">Locsolási, tápozási és egyedi rutin események időrendben.</p>
+        <p class="plant-sub" id="calendar-season-note">Szezonálisan igazított locsolási, tápozási és rutin események időrendben.</p>
         <div id="calendar-list" class="calendar-list" style="margin-top:12px;"></div>
       </div>
     </section>
@@ -602,7 +627,7 @@
         <video id="video" autoplay playsinline muted></video>
         <canvas id="canvas" style="display:none;"></canvas>
         <p class="plant-sub" style="margin-top:8px;">
-          A kamerakép kizárólag a te eszközödön jelenik meg. Csak akkor készül fotó, amikor rányomsz az elemzésre.
+          A kamerakép kizárólag a te eszközödön jelenik meg. Csak akkor mér vagy fotóz, amikor rányomsz a gombra.
         </p>
 
         <label>Elemzés módja</label>
@@ -621,6 +646,18 @@
             <span>Mentés</span>
           </button>
         </div>
+
+        <label style="margin-top:14px;">Opcionális fénymérés (csak gombnyomásra)</label>
+        <select id="light-target-plant">
+          <option value="">Általános szobai fényértékelés</option>
+        </select>
+        <div class="actions" style="margin-top:8px;">
+          <button type="button" id="btn-measure-light" class="outline full">
+            <svg class="ico-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+            <span>Fénymérés most (a kiválasztott helyen)</span>
+          </button>
+        </div>
+        <div id="light-result" class="light-box" style="display:none;"></div>
       </div>
 
       <div id="ai-result" class="card" style="display:none;">
