@@ -309,6 +309,21 @@ function formatDate(ts) {
   return new Date(ts).toLocaleDateString('hu-HU', { month: 'short', day: 'numeric' });
 }
 
+function summarizeTextCleanly(text, maxSentences = 2, fallbackMaxChars = 220) {
+  const cleaned = (text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+
+  const sentences = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)/g);
+  if (sentences && sentences.length > 0) {
+    return sentences.slice(0, maxSentences).join(' ').trim();
+  }
+
+  if (cleaned.length <= fallbackMaxChars) return cleaned;
+  const cut = cleaned.slice(0, fallbackMaxChars);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim() + '…';
+}
+
 function extractVisualFingerprint(sourceCanvas) {
   const w = 16;
   const h = 16;
@@ -566,6 +581,14 @@ document.getElementById('plants-list').addEventListener('click', (e) => {
     const plantId = Number(btn.dataset.id);
     const act = btn.dataset.action;
     if (act === 'toggle-card') togglePlantCardOpen(plantId);
+    if (act === 'toggle-log') {
+      const logEl = document.getElementById(btn.dataset.logId);
+      if (logEl) {
+        const isOpen = logEl.classList.toggle('open');
+        btn.textContent = isOpen ? 'Kevesebb' : 'Teljes leírás';
+      }
+      return;
+    }
     else if (act === 'water') doCare(plantId, 'water');
     else if (act === 'fert') doCare(plantId, 'fert');
     else if (act === 'add-routine') addRoutine(plantId);
@@ -782,12 +805,19 @@ function renderAll() {
         `;
       }).join('');
 
-      const logsHtml = (p.healthLogs || []).slice(0, 3).map(l => `
-        <div class="health-log-item">
-          <div class="health-date">${formatDate(l.date)} • ${HEALTH_META[l.status]?.label || ''}</div>
-          <div>${l.note}</div>
-        </div>
-      `).join('');
+      const logsHtml = (p.healthLogs || []).slice(0, 3).map((l, idx) => {
+        const fullText = (l.fullNote || l.note || '').trim();
+        const shortText = summarizeTextCleanly(l.note || fullText, 2, 180);
+        const hasMore = fullText && fullText !== shortText;
+        return `
+          <div class="health-log-item" id="log-${p.id}-${idx}">
+            <div class="health-date">${formatDate(l.date)} • ${HEALTH_META[l.status]?.label || ''}</div>
+            <div class="log-short">${shortText}</div>
+            ${hasMore ? `<div class="log-full">${fullText.replace(/\n/g, '<br>')}</div>` : ''}
+            ${hasMore ? `<button type="button" class="small outline" style="margin-top:6px;" data-action="toggle-log" data-log-id="log-${p.id}-${idx}">Teljes leírás</button>` : ''}
+          </div>
+        `;
+      }).join('');
 
       return `
         <div class="card ${isOpen ? 'open' : ''}">
@@ -1148,7 +1178,7 @@ PROFIL_ADATOK: locsolas=X, tapozas=Y, viz_ml=Z, allapot=healthy|watch|sick|recov
     }
 
     const cleanTxt = txt.replace(/PROFIL_ADATOK:.*/is, '').trim();
-    healthSummary = cleanTxt.slice(0, 240);
+    healthSummary = summarizeTextCleanly(cleanTxt, 2, 220);
     careHtml = cleanTxt.replace(/\n/g, '<br>');
   } else {
     careHtml = `<p>Ajánlott alap ütem: locsolás ${waterDays} naponta (~${waterMl} ml), tápozás ${fertDays} naponta.</p>`;
