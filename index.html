@@ -497,7 +497,6 @@
   </header>
 
   <main>
-    <!-- 1. MAI NÉZET -->
     <section id="view-home" class="view active">
       <div class="hero-banner">
         <h2>Szia, PlantLover</h2>
@@ -532,7 +531,6 @@
       <div id="health-alerts-list"></div>
     </section>
 
-    <!-- 2. SAJÁT NÖVÉNYEK + ÚJ NÖVÉNY -->
     <section id="view-plants" class="view">
       <div class="card">
         <h3 style="margin:0 0 4px;">Saját növény hozzáadása</h3>
@@ -577,7 +575,7 @@
         <label>Saját gondozási / egészségügyi jegyzet</label>
         <textarea id="p-notes" rows="2" placeholder="pl. Csak ha a felső 3 cm föld száraz; tápoldat tavasztól őszig"></textarea>
 
-        <button class="full" id="btn-add-plant" style="margin-top:14px;">
+        <button type="button" class="full" id="btn-add-plant" style="margin-top:14px;">
           <svg class="ico-svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
           <span>Növény mentése</span>
         </button>
@@ -590,7 +588,6 @@
       <div id="plants-list"></div>
     </section>
 
-    <!-- 3. NAPTÁR NÉZET -->
     <section id="view-calendar" class="view">
       <div class="card">
         <h3 style="margin:0 0 6px;">Következő 14 nap naptára</h3>
@@ -599,7 +596,6 @@
       </div>
     </section>
 
-    <!-- 4. PRIVÁT ÉLŐ KAMERA + MENTÉS / BEÁLLÍTÁSOK -->
     <section id="view-camera" class="view">
       <div class="card">
         <h3 style="margin:0 0 8px;">Privát élő kamera</h3>
@@ -616,11 +612,11 @@
         </select>
 
         <div class="actions">
-          <button id="btn-snap" style="flex:1;">
+          <button type="button" id="btn-snap" style="flex:1;">
             <svg class="ico-svg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
             <span>Fotózás & elemzés</span>
           </button>
-          <button id="btn-save-photo-only" class="secondary">
+          <button type="button" id="btn-save-photo-only" class="secondary">
             <svg class="ico-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
             <span>Mentés</span>
           </button>
@@ -631,18 +627,18 @@
         <h3 id="ai-title" style="margin:0 0 4px;"></h3>
         <p id="ai-subtitle" class="plant-sub" style="font-style:italic;"></p>
         <div id="ai-body" style="margin-top:10px; line-height:1.5; font-size:0.92rem;"></div>
-        <button id="btn-adopt-ai" class="secondary full" style="margin-top:12px;">Hozzáadás a saját növényeimhez</button>
+        <button type="button" id="btn-adopt-ai" class="secondary full" style="margin-top:12px;">Hozzáadás a saját növényeimhez</button>
       </div>
 
       <div class="card">
         <h3 style="margin:0 0 6px;">Biztonsági mentés & visszaállítás</h3>
         <p class="plant-sub">Mentsd le az összes növényt, rutint és egészségügyi naplót JSON fájlba, vagy töltsd vissza.</p>
         <div class="actions">
-          <button id="btn-export-json" class="secondary" style="flex:1;">
+          <button type="button" id="btn-export-json" class="secondary" style="flex:1;">
             <svg class="ico-svg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
             <span>Mentés (.json)</span>
           </button>
-          <button id="btn-import-json" class="outline" style="flex:1;">
+          <button type="button" id="btn-import-json" class="outline" style="flex:1;">
             <svg class="ico-svg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M17 8l-5-5-5 5" /><path d="M12 3v12" /></svg>
             <span>Visszatöltés</span>
           </button>
@@ -655,26 +651,26 @@
         <label>PlantNet API kulcs (fajfelismeréshez)</label>
         <input type="password" id="key-plantnet" placeholder="PlantNet kulcs..." />
         <label>Gemini API kulcs (gondozási tervhez és egészségvizsgálathoz)</label>
-        <input type="password" id="key-gemini" placeholder="AIzaSy..." />
-        <button class="secondary full" id="btn-save-keys" style="margin-top:12px;">Kulcsok mentése</button>
+        <input type="password" id="key-gemini" placeholder="AQ... vagy AIza..." />
+        <button type="button" class="secondary full" id="btn-save-keys" style="margin-top:12px;">Kulcsok mentése</button>
       </div>
     </section>
   </main>
 
   <nav>
-    <button class="active" data-view="view-home">
+    <button type="button" class="active" data-view="view-home">
       <svg class="ico-svg ico-lg" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" /></svg>
       <span>Ma</span>
     </button>
-    <button data-view="view-plants">
+    <button type="button" data-view="view-plants">
       <svg class="ico-svg ico-lg" viewBox="0 0 24 24"><path d="M12 22v-9" /><path d="M12 13c-4.5 0-8-3.5-8-8 4.5 0 8 3.5 8 8Z" /><path d="M12 15c4.5 0 8-3.5 8-8-4.5 0-8 3.5-8 8Z" /></svg>
       <span>Növényeim</span>
     </button>
-    <button data-view="view-calendar">
+    <button type="button" data-view="view-calendar">
       <svg class="ico-svg ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="4" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       <span>Naptár</span>
     </button>
-    <button data-view="view-camera">
+    <button type="button" data-view="view-camera">
       <svg class="ico-svg ico-lg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
       <span>Kamera</span>
     </button>
