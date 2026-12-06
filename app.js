@@ -191,13 +191,113 @@ document.getElementById('btn-open-settings').addEventListener('click', (e) => {
   switchView('view-settings');
 });
 
+const IDB_NAME = 'PlantLoverDB';
+const IDB_VERSION = 1;
+const IDB_STORE = 'plants';
+
+let plantsCache = [];
+let dbPromise = null;
+
+function openPlantsDB() {
+  if (dbPromise) return dbPromise;
+  if (!('indexedDB' in window)) {
+    return Promise.resolve(null);
+  }
+
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+      }
+    };
+
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB megnyitási hiba'));
+  });
+
+  return dbPromise;
+}
+
+async function readAllPlantsFromIDB() {
+  const db = await openPlantsDB();
+  if (!db) return null;
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readonly');
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.getAll();
+    req.onsuccess = () => {
+      const items = Array.isArray(req.result) ? req.result : [];
+      items.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+      resolve(items);
+    };
+    req.onerror = () => reject(req.error || new Error('IndexedDB olvasási hiba'));
+  });
+}
+
+async function writeAllPlantsToIDB(plants) {
+  const db = await openPlantsDB();
+  if (!db) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(plants));
+    return true;
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    store.clear();
+    for (const p of plants) {
+      store.put(p);
+    }
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB írási hiba'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB művelet megszakítva'));
+  });
+}
+
+async function initPlantsStorage() {
+  try {
+    const fromIdb = await readAllPlantsFromIDB();
+    if (fromIdb && fromIdb.length > 0) {
+      plantsCache = fromIdb;
+      renderAll();
+      return;
+    }
+
+    const rawLs = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('plantapulse_plants') || '[]';
+    const legacyPlants = JSON.parse(rawLs);
+    if (Array.isArray(legacyPlants) && legacyPlants.length > 0) {
+      plantsCache = legacyPlants;
+      await writeAllPlantsToIDB(legacyPlants);
+      renderAll();
+    }
+  } catch (err) {
+    console.warn('IndexedDB inicializálási hiba, fallback localStorage:', err);
+    try {
+      const rawLs = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('plantapulse_plants') || '[]';
+      plantsCache = JSON.parse(rawLs);
+      renderAll();
+    } catch (_) {}
+  }
+}
+
 function loadPlants() {
-  const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('plantapulse_plants') || '[]';
-  return JSON.parse(raw);
+  return plantsCache;
 }
 
 function savePlants(plants) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(plants));
+  plantsCache = Array.isArray(plants) ? plants : [];
+  writeAllPlantsToIDB(plantsCache).catch((err) => {
+    console.error('savePlants IndexedDB hiba:', err);
+    const msg = err?.name === 'QuotaExceededError' || /quota/i.test(err?.message || '')
+      ? 'Megtelt a böngésző IndexedDB tárhelye. Készíts JSON biztonsági mentést a Beállításokban.'
+      : 'Hiba történt az IndexedDB mentés során: ' + (err?.message || 'ismeretlen hiba');
+    alert(msg);
+  });
+  return true;
 }
 
 function daysLeft(lastTs, intervalDays) {
@@ -1204,3 +1304,4 @@ document.getElementById('btn-update-existing-ai').addEventListener('click', () =
 });
 
 renderAll();
+initPlantsStorage();
